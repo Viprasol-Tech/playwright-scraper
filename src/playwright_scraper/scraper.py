@@ -40,11 +40,16 @@ class Scraper:
         self._sleeper = sleeper
 
     def _fetch_one(self, url: str) -> FetchResult:
-        if self._rate_limiter is not None:
-            self._rate_limiter.wait()
         agent = self._user_agents.next() if self._user_agents is not None else None
+
+        def attempt() -> FetchResult:
+            # Inside the retried call, so retries are rate-limited too.
+            if self._rate_limiter is not None:
+                self._rate_limiter.wait()
+            return self._fetcher.fetch(url, user_agent=agent)
+
         return retry_call(
-            lambda: self._fetcher.fetch(url, user_agent=agent),
+            attempt,
             policy=self._retry_policy,
             sleeper=self._sleeper,
         )

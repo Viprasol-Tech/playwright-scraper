@@ -60,6 +60,27 @@ def test_scrape_uses_rate_limiter(page1_html: str) -> None:
     assert limiter.sleeps == [2.0]
 
 
+def test_retries_respect_rate_limiter(page1_html: str) -> None:
+    fetcher = FakeFetcher({"https://x/": [FetchError("boom"), page1_html]})
+    clock = {"now": 0.0}
+
+    def sleep(seconds: float) -> None:
+        clock["now"] += seconds
+
+    limiter = RateLimiter(5.0, clock=lambda: clock["now"], sleeper=sleep)
+    scraper = Scraper(
+        fetcher,
+        TextParser("p"),
+        retry_policy=RetryPolicy(max_attempts=2, base_delay=0.5),
+        rate_limiter=limiter,
+        sleeper=sleep,
+    )
+    scraper.scrape("https://x/")
+    # The 0.5s backoff counts towards the 5s interval; the limiter adds the rest.
+    assert limiter.sleeps == [4.5]
+    assert clock["now"] == 5.0
+
+
 def test_pagination_follows_next_links(page1_html: str, page2_html: str) -> None:
     fetcher = FakeFetcher(
         {"https://x/page/1": page1_html, "https://x/page/2": page2_html}
